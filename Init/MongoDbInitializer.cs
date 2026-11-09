@@ -67,9 +67,8 @@ namespace MongoLib.Init
                         bucketKeys
                             .Ascending(x => x.FlightId)
                             .Ascending(x => x.Field)
-                            .Ascending(x => x.Slab)
-                            .Ascending(x => x.Part),
-                        new CreateIndexOptions { Unique = true, Name = "ux_flight_field_slab_part" }),
+                            .Ascending(x => x.Slab),
+                        new CreateIndexOptions { Unique = true, Name = "ux_flight_field_slab" }),
                 },
                 ct);
 

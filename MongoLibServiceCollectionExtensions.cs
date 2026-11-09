@@ -30,6 +30,12 @@ namespace MongoLib
             services.AddSingleton<MongoDbInitializer>(provider =>
                 new MongoDbInitializer(provider.GetRequiredService<MongoContext>()));
 
+            services.AddSingleton<ITelemetryWriter>(sp =>
+                new TelemetryWriter(sp.GetRequiredService<MongoContext>()));
+
+            services.AddSingleton<ITelemetryReader>(sp =>
+                new TelemetryReader(sp.GetRequiredService<MongoContext>()));
+
             return services;
         }
     }

@@ -3,7 +3,7 @@ using MongoDB.Bson.Serialization.Attributes;
 
 namespace MongoLib.Documents
 {
-    /// <summary>One document per (flightId, field, slab, part).</summary>
+    /// <summary>One document per (flightId, field, slab).</summary>
     [BsonIgnoreExtraElements]
     public class TelemetryBucketDocument
     {
@@ -24,13 +24,6 @@ namespace MongoLib.Documents
         [BsonElement("bucketStart")]
         [BsonDateTimeOptions(Kind = DateTimeKind.Utc)]
         public DateTime BucketStart { get; set; }
-
-        /// <summary>Continuation index when a slab is split across several documents.</summary>
-        [BsonElement("part")]
-        public int Part { get; set; }
-
-        [BsonElement("numValues")]
-        public int NumValues { get; set; }
 
         /// <summary>Microsecond offset of each sample from <see cref="BucketStart"/>.</summary>
         [BsonElement("usFromBucketStart")]
