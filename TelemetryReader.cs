@@ -53,6 +53,48 @@ namespace MongoLib
                 .ToListAsync(ct);
         }
 
+        public async Task<DateTime?> GetLastSampleTimeAsync(string flightId, CancellationToken ct = default)
+        {
+            FilterDefinitionBuilder<TelemetryBucketDocument> filter = Builders<TelemetryBucketDocument>.Filter;
+            ProjectionDefinition<TelemetryBucketDocument> withoutValues =
+                Builders<TelemetryBucketDocument>.Projection.Exclude(x => x.Values);
+
+            // The bucket with the highest slab holds the latest sample of the flight
+            // (or ties with buckets of other fields in the same slab).
+            TelemetryBucketDocument? newest = await _context.TelemetryBuckets
+                .Find(filter.Eq(x => x.FlightId, flightId))
+                .SortByDescending(x => x.Slab)
+                .Project<TelemetryBucketDocument>(withoutValues)
+                .FirstOrDefaultAsync(ct);
+
+            if (newest is null)
+                return null;
+
+            // All fields' buckets in that slab; the latest sample is the max of their last offsets.
+            List<TelemetryBucketDocument> lastSlabBuckets = await _context.TelemetryBuckets
+                .Find(filter.And(
+                    filter.Eq(x => x.FlightId, flightId),
+                    filter.Eq(x => x.Slab, newest.Slab)))
+                .Project<TelemetryBucketDocument>(withoutValues)
+                .ToListAsync(ct);
+
+            DateTime? latest = null;
+
+            foreach (TelemetryBucketDocument bucket in lastSlabBuckets)
+            {
+                if (bucket.UsFromBucketStart.Length == 0)
+                    continue;
+
+                long micros = SlabMath.SlabStartMicros(bucket.Slab) + bucket.UsFromBucketStart[^1];
+                DateTime timestamp = SlabMath.FromMicrosSinceEpoch(micros);
+
+                if (latest is null || timestamp > latest.Value)
+                    latest = timestamp;
+            }
+
+            return latest;
+        }
+
         public async Task<IReadOnlyList<TelemetrySample>> GetSamplesAsync(
             string flightId,
             string field,

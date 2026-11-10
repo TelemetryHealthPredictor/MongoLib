@@ -17,6 +17,12 @@ namespace MongoLib
 
         Task<IReadOnlyList<FieldCatalogDocument>> GetFieldCatalogAsync(CancellationToken ct = default);
 
+        /// <summary>
+        /// Timestamp of the latest sample stored for the flight across all fields,
+        /// or null if the flight has no samples.
+        /// </summary>
+        Task<DateTime?> GetLastSampleTimeAsync(string flightId, CancellationToken ct = default);
+
         /// <summary>Samples of one field in a flight within [from, to], ordered by timestamp.</summary>
         Task<IReadOnlyList<TelemetrySample>> GetSamplesAsync(
             string flightId,
