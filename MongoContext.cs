@@ -8,15 +8,8 @@ namespace MongoLib
     {
         public const string FlightsCollectionName = "flights";
         public const string FieldCatalogCollectionName = "field_catalog";
-        public const string TelemetryBucketsCollectionName = "telemetry_buckets";
+        public const string TelemetryPacketsCollectionName = "telemetry_packets";
 
-        public MongoContext(IMongoClient client, IOptions<MongoOptions> options)
-        {
-            Database = client.GetDatabase(options.Value.DatabaseName);
-            Flights = Database.GetCollection<FlightDocument>(FlightsCollectionName);
-            FieldCatalog = Database.GetCollection<FieldCatalogDocument>(FieldCatalogCollectionName);
-            TelemetryBuckets = Database.GetCollection<TelemetryBucketDocument>(TelemetryBucketsCollectionName);
-        }
 
         public IMongoDatabase Database { get; }
 
@@ -24,6 +17,15 @@ namespace MongoLib
 
         public IMongoCollection<FieldCatalogDocument> FieldCatalog { get; }
 
-        public IMongoCollection<TelemetryBucketDocument> TelemetryBuckets { get; }
+        public IMongoCollection<TelemetryPacketDocument> TelemetryPackets { get; }
+
+
+        public MongoContext(IMongoClient client, IOptions<MongoOptions> options)
+        {
+            Database = client.GetDatabase(options.Value.DatabaseName);
+            Flights = Database.GetCollection<FlightDocument>(FlightsCollectionName);
+            FieldCatalog = Database.GetCollection<FieldCatalogDocument>(FieldCatalogCollectionName);
+            TelemetryPackets = Database.GetCollection<TelemetryPacketDocument>(TelemetryPacketsCollectionName);
+        }
     }
 }

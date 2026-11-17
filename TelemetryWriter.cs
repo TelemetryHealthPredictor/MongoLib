@@ -1,7 +1,7 @@
 ﻿using MongoDB.Bson;
 using MongoDB.Driver;
 using MongoLib.Documents;
-using MongoLib.Helpers;
+using ParameterDataLib;
 
 namespace MongoLib
 {
@@ -26,123 +26,66 @@ namespace MongoLib
             return flight;
         }
 
-        public async Task CloseFlightAsync(string flightId, DateTime endTime, CancellationToken ct = default)
+        public async Task CloseFlightAsync(string flightId, CancellationToken ct = default)
         {
-            // Sum the array sizes of the flight's buckets, per field.
-            BsonDocument match = new BsonDocument("$match",
-                new BsonDocument("flightId", new ObjectId(flightId)));
-            BsonDocument group = new BsonDocument("$group", new BsonDocument
-            {
-                { "_id", "$field" },
-                { "count", new BsonDocument("$sum", new BsonDocument("$size", "$values")) },
-            });
+            TelemetryPacketDocument? latestPacket = await _context.TelemetryPackets
+                .Find(x => x.FlightId == flightId)
+                .SortByDescending(x => x.TimestampMS)
+                .FirstOrDefaultAsync(ct);
 
-            PipelineDefinition<TelemetryBucketDocument, BsonDocument> pipeline =
-                PipelineDefinition<TelemetryBucketDocument, BsonDocument>.Create(new BsonDocument[] { match, group });
-
-            List<BsonDocument> rows = await _context.TelemetryBuckets
-                .Aggregate(pipeline, cancellationToken: ct)
-                .ToListAsync(ct);
-
-            Dictionary<string, long> counts = new Dictionary<string, long>();
-            foreach (BsonDocument row in rows)
-            {
-                counts[row["_id"].AsString] = row["count"].ToInt64();
-            }
+            DateTime? endTime = latestPacket is not null
+                ? DateTimeOffset.FromUnixTimeMilliseconds((long)latestPacket.TimestampMS).UtcDateTime
+                : null;
 
             UpdateResult result = await _context.Flights.UpdateOneAsync(
                 Builders<FlightDocument>.Filter.Eq(x => x.Id, flightId),
                 Builders<FlightDocument>.Update
                     .Set(x => x.EndTime, endTime)
-                    .Set(x => x.Status, FlightStatus.Closed)
-                    .Set(x => x.SampleCounts, counts),
+                    .Set(x => x.Status, FlightStatus.Closed),
                 cancellationToken: ct);
 
             if (result.MatchedCount == 0)
+            {
                 throw new InvalidOperationException($"Flight '{flightId}' does not exist.");
+            }
         }
 
-        public async Task WriteSamplesAsync(
-            string flightId,
-            string field,
-            IReadOnlyList<TelemetrySample> samples,
-            CancellationToken ct = default)
+        public async Task WritePacketAsync(ParameterData[] measurements, CancellationToken ct = default)
         {
-            // Group by slab. Samples that are not strictly later than the previous kept
-            // sample (or are before the epoch) are dropped silently.
-            SortedDictionary<int, SlabBatch> bySlab = new SortedDictionary<int, SlabBatch>();
-            long lastMicros = long.MinValue;
-
-            foreach (TelemetrySample sample in samples)
+            if (measurements is null || measurements.Length == 0)
             {
-                long micros = SlabMath.MicrosSinceEpoch(sample.Timestamp);
-                if (micros < 0 || micros <= lastMicros)
-                    continue;
-
-                lastMicros = micros;
-                int slab = SlabMath.SlabOf(micros);
-
-                if (!bySlab.TryGetValue(slab, out SlabBatch? batch))
-                {
-                    batch = new SlabBatch();
-                    bySlab[slab] = batch;
-                }
-
-                batch.Offsets.Add((int)(micros - SlabMath.SlabStartMicros(slab)));
-                batch.Values.Add(sample.Value);
-            }
-
-            if (bySlab.Count == 0)
                 return;
-
-            FilterDefinitionBuilder<TelemetryBucketDocument> filter = Builders<TelemetryBucketDocument>.Filter;
-            UpdateDefinitionBuilder<TelemetryBucketDocument> update = Builders<TelemetryBucketDocument>.Update;
-            List<WriteModel<TelemetryBucketDocument>> models = new List<WriteModel<TelemetryBucketDocument>>();
-
-            foreach (KeyValuePair<int, SlabBatch> entry in bySlab)
-            {
-                int slab = entry.Key;
-                SlabBatch batch = entry.Value;
-
-                // Apply only if the last stored offset in the slab is lower than this batch's first offset.
-                BsonDocument lastIsLower = new BsonDocument("$expr", new BsonDocument("$lt", new BsonArray
-                {
-                    new BsonDocument("$arrayElemAt", new BsonArray { "$usFromBucketStart", -1 }),
-                    batch.Offsets[0],
-                }));
-
-                FilterDefinition<TelemetryBucketDocument> modelFilter = filter.And(
-                    filter.Eq(x => x.FlightId, flightId),
-                    filter.Eq(x => x.Field, field),
-                    filter.Eq(x => x.Slab, slab),
-                    new BsonDocumentFilterDefinition<TelemetryBucketDocument>(lastIsLower));
-
-                UpdateDefinition<TelemetryBucketDocument> modelUpdate = update
-                    .SetOnInsert(x => x.BucketStart, SlabMath.FromMicrosSinceEpoch(SlabMath.SlabStartMicros(slab)))
-                    .PushEach(x => x.UsFromBucketStart, batch.Offsets)
-                    .PushEach(x => x.Values, batch.Values);
-
-                models.Add(new UpdateOneModel<TelemetryBucketDocument>(modelFilter, modelUpdate) { IsUpsert = true });
             }
 
-            try
-            {
-                await _context.TelemetryBuckets.BulkWriteAsync(
-                    models, new BulkWriteOptions { IsOrdered = false }, ct);
-            }
-            catch (MongoBulkWriteException<TelemetryBucketDocument> ex)
-                when (ex.WriteErrors.All(e => e.Category == ServerErrorCategory.DuplicateKey))
-            {
-                // The condition failed for these slabs, so the upsert tried to insert a bucket
-                // that already exists and hit the unique index. That is the intended "skip".
-            }
-        }
+            // Find the currently open flight
+            FlightDocument? openFlight = await _context.Flights
+                .Find(x => x.Status == FlightStatus.Open)
+                .FirstOrDefaultAsync(ct);
 
-        private sealed class SlabBatch
-        {
-            public List<int> Offsets { get; } = new List<int>();
+            if (openFlight is null)
+            {
+                throw new InvalidOperationException("No flight is currently open.");
+            }
 
-            public List<double> Values { get; } = new List<double>();
+            // Extract names and values keeping them in the same order
+            string[] fields = new string[measurements.Length];
+            double[] values = new double[measurements.Length];
+
+            for (int i = 0; i < measurements.Length; i++)
+            {
+                fields[i] = measurements[i].Name;
+                values[i] = measurements[i].Value;
+            }
+
+            TelemetryPacketDocument packet = new TelemetryPacketDocument
+            {
+                FlightId = openFlight.Id,
+                TimestampMS = measurements[0].TimestampMS,
+                Fields = fields,
+                Values = values
+            };
+
+            await _context.TelemetryPackets.InsertOneAsync(packet, cancellationToken: ct);
         }
     }
 }

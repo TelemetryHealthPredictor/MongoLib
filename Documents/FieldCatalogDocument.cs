@@ -15,9 +15,6 @@ namespace MongoLib.Documents
         [BsonElement("unit")]
         public string Unit { get; set; } = string.Empty;
 
-        [BsonElement("kind")]
-        public string Kind { get; set; } = string.Empty;
-
         [BsonElement("usedForTHP")]
         public bool UsedForTHP { get; set; }
 

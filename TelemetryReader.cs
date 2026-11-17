@@ -1,6 +1,5 @@
 ﻿using MongoDB.Driver;
 using MongoLib.Documents;
-using MongoLib.Helpers;
 
 namespace MongoLib
 {
@@ -53,95 +52,94 @@ namespace MongoLib
                 .ToListAsync(ct);
         }
 
-        public async Task<DateTime?> GetLastSampleTimeAsync(string flightId, CancellationToken ct = default)
-        {
-            FilterDefinitionBuilder<TelemetryBucketDocument> filter = Builders<TelemetryBucketDocument>.Filter;
-            ProjectionDefinition<TelemetryBucketDocument> withoutValues =
-                Builders<TelemetryBucketDocument>.Projection.Exclude(x => x.Values);
-
-            // The bucket with the highest slab holds the latest sample of the flight
-            // (or ties with buckets of other fields in the same slab).
-            TelemetryBucketDocument? newest = await _context.TelemetryBuckets
-                .Find(filter.Eq(x => x.FlightId, flightId))
-                .SortByDescending(x => x.Slab)
-                .Project<TelemetryBucketDocument>(withoutValues)
-                .FirstOrDefaultAsync(ct);
-
-            if (newest is null)
-                return null;
-
-            // All fields' buckets in that slab; the latest sample is the max of their last offsets.
-            List<TelemetryBucketDocument> lastSlabBuckets = await _context.TelemetryBuckets
-                .Find(filter.And(
-                    filter.Eq(x => x.FlightId, flightId),
-                    filter.Eq(x => x.Slab, newest.Slab)))
-                .Project<TelemetryBucketDocument>(withoutValues)
-                .ToListAsync(ct);
-
-            DateTime? latest = null;
-
-            foreach (TelemetryBucketDocument bucket in lastSlabBuckets)
-            {
-                if (bucket.UsFromBucketStart.Length == 0)
-                    continue;
-
-                long micros = SlabMath.SlabStartMicros(bucket.Slab) + bucket.UsFromBucketStart[^1];
-                DateTime timestamp = SlabMath.FromMicrosSinceEpoch(micros);
-
-                if (latest is null || timestamp > latest.Value)
-                    latest = timestamp;
-            }
-
-            return latest;
-        }
-
-        public async Task<IReadOnlyList<TelemetrySample>> GetSamplesAsync(
+        public async Task<IReadOnlyList<TelemetrySample>> GetSamplesAsync
+        (
             string flightId,
             string field,
             DateTime from,
             DateTime to,
-            CancellationToken ct = default)
+            CancellationToken ct = default
+        )
         {
-            List<TelemetrySample> result = [];
+            DateTime fromUtc = ToUtc(from);
+            DateTime toUtc = ToUtc(to);
 
-            long fromMicros = SlabMath.MicrosSinceEpoch(from);
-            long toMicros = SlabMath.MicrosSinceEpoch(to);
-            if (toMicros < fromMicros)
-                return result;
-
-            int fromSlab = SlabMath.SlabOf(Math.Max(fromMicros, 0));
-            int toSlab = SlabMath.SlabOf(Math.Max(toMicros, 0));
-
-            FilterDefinitionBuilder<TelemetryBucketDocument> filter = Builders<TelemetryBucketDocument>.Filter;
-            FilterDefinition<TelemetryBucketDocument> combined = filter.And(
-                filter.Eq(x => x.FlightId, flightId),
-                filter.Eq(x => x.Field, field),
-                filter.Gte(x => x.Slab, fromSlab),
-                filter.Lte(x => x.Slab, toSlab));
-
-            using IAsyncCursor<TelemetryBucketDocument> cursor = await _context.TelemetryBuckets
-                .Find(combined)
-                .SortBy(x => x.Slab)
-                .ToCursorAsync(ct);
-
-            while (await cursor.MoveNextAsync(ct))
+            if (toUtc < fromUtc || toUtc < DateTime.UnixEpoch)
             {
-                foreach (TelemetryBucketDocument bucket in cursor.Current)
+                return [];
+            }
+
+            ulong fromMs = fromUtc < DateTime.UnixEpoch ? 0UL : (ulong)new DateTimeOffset(fromUtc).ToUnixTimeMilliseconds();
+            ulong toMs = (ulong)new DateTimeOffset(toUtc).ToUnixTimeMilliseconds();
+
+            FilterDefinitionBuilder<TelemetryPacketDocument> filter = Builders<TelemetryPacketDocument>.Filter;
+            FilterDefinition<TelemetryPacketDocument> combined = filter.And(
+                filter.Eq(x => x.FlightId, flightId),
+                filter.AnyEq(x => x.Fields, field),
+                filter.Gte(x => x.TimestampMS, fromMs),
+                filter.Lte(x => x.TimestampMS, toMs)
+            );
+
+            List<TelemetryPacketDocument> packets = await _context.TelemetryPackets
+                .Find(combined)
+                .SortBy(x => x.TimestampMS)
+                .ToListAsync(ct);
+
+            List<TelemetrySample> samples = new List<TelemetrySample>(packets.Count);
+
+            foreach (TelemetryPacketDocument packet in packets)
+            {
+                int index = Array.IndexOf(packet.Fields, field);
+                if (index >= 0 && index < packet.Values.Length)
                 {
-                    long slabStartMicros = SlabMath.SlabStartMicros(bucket.Slab);
-
-                    for (int i = 0; i < bucket.Values.Length; i++)
-                    {
-                        long micros = slabStartMicros + bucket.UsFromBucketStart[i];
-                        if (micros < fromMicros || micros > toMicros)
-                            continue;
-
-                        result.Add(new TelemetrySample(SlabMath.FromMicrosSinceEpoch(micros), bucket.Values[i]));
-                    }
+                    DateTime timestamp = DateTimeOffset.FromUnixTimeMilliseconds((long)packet.TimestampMS).UtcDateTime;
+                    samples.Add(new TelemetrySample(timestamp, packet.Values[index]));
                 }
             }
 
-            return result;
+            return samples;
+        }
+
+        public async Task<IReadOnlyList<TelemetryPacketDocument>> GetPacketsAsync
+        (
+            string flightId,
+            DateTime from,
+            DateTime to,
+            CancellationToken ct = default
+        )
+        {
+            DateTime fromUtc = ToUtc(from);
+            DateTime toUtc = ToUtc(to);
+
+            if (toUtc < fromUtc || toUtc < DateTime.UnixEpoch)
+            {
+                return [];
+            }
+
+            ulong fromMs = fromUtc < DateTime.UnixEpoch ? 0UL : (ulong)new DateTimeOffset(fromUtc).ToUnixTimeMilliseconds();
+            ulong toMs = (ulong)new DateTimeOffset(toUtc).ToUnixTimeMilliseconds();
+
+            FilterDefinitionBuilder<TelemetryPacketDocument> filter = Builders<TelemetryPacketDocument>.Filter;
+            FilterDefinition<TelemetryPacketDocument> combined = filter.And(
+                filter.Eq(x => x.FlightId, flightId),
+                filter.Gte(x => x.TimestampMS, fromMs),
+                filter.Lte(x => x.TimestampMS, toMs)
+            );
+
+            return await _context.TelemetryPackets
+                .Find(combined)
+                .SortBy(x => x.TimestampMS)
+                .ToListAsync(ct);
+        }
+
+        private static DateTime ToUtc(DateTime dateTime)
+        {
+            return dateTime.Kind switch
+            {
+                DateTimeKind.Utc => dateTime,
+                DateTimeKind.Local => dateTime.ToUniversalTime(),
+                _ => DateTime.SpecifyKind(dateTime, DateTimeKind.Utc)
+            };
         }
     }
 }

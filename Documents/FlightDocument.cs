@@ -32,7 +32,7 @@ namespace MongoLib.Documents
         public string Status { get; set; } = FlightStatus.Open;
 
         /// <summary>Number of samples written per field.</summary>
-        [BsonElement("sampleCounts")]
-        public Dictionary<string, long> SampleCounts { get; set; } = new();
+        [BsonElement("packetCounts")]
+        public Dictionary<string, long> PacketCounts { get; set; } = new();
     }
 }

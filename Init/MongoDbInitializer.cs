@@ -36,7 +36,7 @@ namespace MongoLib.Init
             {
                 _context.Flights.CollectionNamespace.CollectionName,
                 _context.FieldCatalog.CollectionNamespace.CollectionName,
-                _context.TelemetryBuckets.CollectionNamespace.CollectionName,
+                _context.TelemetryPackets.CollectionNamespace.CollectionName,
             };
 
             using IAsyncCursor<string> cursor = await _context.Database.ListCollectionNamesAsync(cancellationToken: ct);
@@ -57,44 +57,44 @@ namespace MongoLib.Init
 
         private async Task EnsureIndexesAsync(CancellationToken ct)
         {
-            // telemetry_buckets: one document per (flight, field, slab, part).
-            // The unique index is what makes re-delivered inserts safe.
-            IndexKeysDefinitionBuilder<TelemetryBucketDocument> bucketKeys = Builders<TelemetryBucketDocument>.IndexKeys;
-            await _context.TelemetryBuckets.Indexes.CreateManyAsync(
-                new CreateIndexModel<TelemetryBucketDocument>[]
-                {
-                    new CreateIndexModel<TelemetryBucketDocument>(
-                        bucketKeys
-                            .Ascending(x => x.FlightId)
-                            .Ascending(x => x.Field)
-                            .Ascending(x => x.Slab),
-                        new CreateIndexOptions { Unique = true, Name = "ux_flight_field_slab" }),
-                },
+            IndexKeysDefinitionBuilder<TelemetryPacketDocument> packetKeys = Builders<TelemetryPacketDocument>.IndexKeys;
+            await _context.TelemetryPackets.Indexes.CreateManyAsync(
+                [
+                new CreateIndexModel<TelemetryPacketDocument>(
+                    packetKeys
+                        .Ascending(x => x.FlightId)
+                        .Ascending(x => x.TimestampMS),
+                    new CreateIndexOptions { Name = "ix_flight_timestamp" }),
+                new CreateIndexModel<TelemetryPacketDocument>(
+                    packetKeys
+                        .Ascending(x => x.FlightId)
+                        .Ascending(x => x.Fields)
+                        .Ascending(x => x.TimestampMS),
+                    new CreateIndexOptions { Name = "ix_flight_fields_timestamp" }),
+                ],
                 ct);
 
             // flights: find the open flight on startup, and query by time range.
             IndexKeysDefinitionBuilder<FlightDocument> flightKeys = Builders<FlightDocument>.IndexKeys;
             await _context.Flights.Indexes.CreateManyAsync(
-                new CreateIndexModel<FlightDocument>[]
-                {
+                [
                     new CreateIndexModel<FlightDocument>(
                         flightKeys.Ascending(x => x.Status),
                         new CreateIndexOptions { Name = "ix_status" }),
                     new CreateIndexModel<FlightDocument>(
                         flightKeys.Descending(x => x.StartTime),
                         new CreateIndexOptions { Name = "ix_startTime" }),
-                },
+                ],
                 ct);
 
             // field_catalog: one document per field.
             IndexKeysDefinitionBuilder<FieldCatalogDocument> catalogKeys = Builders<FieldCatalogDocument>.IndexKeys;
             await _context.FieldCatalog.Indexes.CreateManyAsync(
-                new CreateIndexModel<FieldCatalogDocument>[]
-                {
+                [
                     new CreateIndexModel<FieldCatalogDocument>(
                         catalogKeys.Ascending(x => x.Field),
                         new CreateIndexOptions { Unique = true, Name = "ux_field" }),
-                },
+                ],
                 ct);
         }
 
@@ -110,7 +110,6 @@ namespace MongoLib.Init
                     filter.Eq(x => x.Field, d.Field),
                     update
                         .Set(x => x.Unit, d.Unit)
-                        .Set(x => x.Kind, d.Kind)
                         .Set(x => x.UsedForTHP, d.UsedForTHP)
                         .Set(x => x.RateHz, d.RateHz))
                 { IsUpsert = true })
