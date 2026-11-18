@@ -12,13 +12,6 @@ namespace MongoLib
             _context = context;
         }
 
-        public async Task<FlightDocument?> GetOpenFlightAsync(CancellationToken ct = default)
-        {
-            return await _context.Flights
-                .Find(x => x.Status == FlightStatus.Open)
-                .FirstOrDefaultAsync(ct);
-        }
-
         public async Task<FlightDocument?> GetFlightAsync(string flightId, CancellationToken ct = default)
         {
             return await _context.Flights
@@ -69,20 +62,17 @@ namespace MongoLib
                 return [];
             }
 
-            ulong fromMs = fromUtc < DateTime.UnixEpoch ? 0UL : (ulong)new DateTimeOffset(fromUtc).ToUnixTimeMilliseconds();
-            ulong toMs = (ulong)new DateTimeOffset(toUtc).ToUnixTimeMilliseconds();
-
             FilterDefinitionBuilder<TelemetryPacketDocument> filter = Builders<TelemetryPacketDocument>.Filter;
             FilterDefinition<TelemetryPacketDocument> combined = filter.And(
                 filter.Eq(x => x.FlightId, flightId),
                 filter.AnyEq(x => x.Fields, field),
-                filter.Gte(x => x.TimestampMS, fromMs),
-                filter.Lte(x => x.TimestampMS, toMs)
+                filter.Gte(x => x.Timestamp, from),
+                filter.Lte(x => x.Timestamp, to)
             );
 
             List<TelemetryPacketDocument> packets = await _context.TelemetryPackets
                 .Find(combined)
-                .SortBy(x => x.TimestampMS)
+                .SortBy(x => x.Timestamp)
                 .ToListAsync(ct);
 
             List<TelemetrySample> samples = new List<TelemetrySample>(packets.Count);
@@ -92,7 +82,7 @@ namespace MongoLib
                 int index = Array.IndexOf(packet.Fields, field);
                 if (index >= 0 && index < packet.Values.Length)
                 {
-                    DateTime timestamp = DateTimeOffset.FromUnixTimeMilliseconds((long)packet.TimestampMS).UtcDateTime;
+                    DateTime timestamp = packet.Timestamp;
                     samples.Add(new TelemetrySample(timestamp, packet.Values[index]));
                 }
             }
@@ -116,19 +106,16 @@ namespace MongoLib
                 return [];
             }
 
-            ulong fromMs = fromUtc < DateTime.UnixEpoch ? 0UL : (ulong)new DateTimeOffset(fromUtc).ToUnixTimeMilliseconds();
-            ulong toMs = (ulong)new DateTimeOffset(toUtc).ToUnixTimeMilliseconds();
-
             FilterDefinitionBuilder<TelemetryPacketDocument> filter = Builders<TelemetryPacketDocument>.Filter;
             FilterDefinition<TelemetryPacketDocument> combined = filter.And(
                 filter.Eq(x => x.FlightId, flightId),
-                filter.Gte(x => x.TimestampMS, fromMs),
-                filter.Lte(x => x.TimestampMS, toMs)
+                filter.Gte(x => x.Timestamp, from),
+                filter.Lte(x => x.Timestamp, to)
             );
 
             return await _context.TelemetryPackets
                 .Find(combined)
-                .SortBy(x => x.TimestampMS)
+                .SortBy(x => x.Timestamp)
                 .ToListAsync(ct);
         }
 

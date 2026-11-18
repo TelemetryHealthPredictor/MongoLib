@@ -6,12 +6,6 @@ using MongoDB.Bson.Serialization.Attributes;
 
 namespace MongoLib.Documents
 {
-    public static class FlightStatus
-    {
-        public const string Open = "open";
-        public const string Closed = "closed";
-    }
-
     [BsonIgnoreExtraElements]
     public class FlightDocument
     {
@@ -23,16 +17,8 @@ namespace MongoLib.Documents
         [BsonDateTimeOptions(Kind = DateTimeKind.Utc)]
         public DateTime StartTime { get; set; }
 
-        /// <summary>Null while the flight is still open.</summary>
         [BsonElement("endTime")]
         [BsonDateTimeOptions(Kind = DateTimeKind.Utc)]
-        public DateTime? EndTime { get; set; }
-
-        [BsonElement("status")]
-        public string Status { get; set; } = FlightStatus.Open;
-
-        /// <summary>Number of samples written per field.</summary>
-        [BsonElement("packetCounts")]
-        public Dictionary<string, long> PacketCounts { get; set; } = new();
+        public DateTime EndTime { get; set; }
     }
 }

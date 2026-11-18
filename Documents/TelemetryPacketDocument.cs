@@ -22,8 +22,8 @@ namespace MongoLib.Documents
         public string[] Fields { get; set; } = Array.Empty<string>();
 
         /// <summary>Timestamp of all the <see cref="Values"/>.</summary>
-        [BsonElement("timestampMS")]
-        public ulong TimestampMS { get; set; }
+        [BsonElement("timestamp")]
+        public DateTime Timestamp { get; set; }
 
         /// <summary>Packet values; same length and order as <see cref="Fields"/>.</summary>
         [BsonElement("values")]

@@ -63,13 +63,13 @@ namespace MongoLib.Init
                 new CreateIndexModel<TelemetryPacketDocument>(
                     packetKeys
                         .Ascending(x => x.FlightId)
-                        .Ascending(x => x.TimestampMS),
+                        .Ascending(x => x.Timestamp),
                     new CreateIndexOptions { Name = "ix_flight_timestamp" }),
                 new CreateIndexModel<TelemetryPacketDocument>(
                     packetKeys
                         .Ascending(x => x.FlightId)
                         .Ascending(x => x.Fields)
-                        .Ascending(x => x.TimestampMS),
+                        .Ascending(x => x.Timestamp),
                     new CreateIndexOptions { Name = "ix_flight_fields_timestamp" }),
                 ],
                 ct);
@@ -79,11 +79,13 @@ namespace MongoLib.Init
             await _context.Flights.Indexes.CreateManyAsync(
                 [
                     new CreateIndexModel<FlightDocument>(
-                        flightKeys.Ascending(x => x.Status),
-                        new CreateIndexOptions { Name = "ix_status" }),
-                    new CreateIndexModel<FlightDocument>(
                         flightKeys.Descending(x => x.StartTime),
-                        new CreateIndexOptions { Name = "ix_startTime" }),
+                        new CreateIndexOptions { Name = "ix_startTime" }
+                        ),
+                    new CreateIndexModel<FlightDocument>(
+                        flightKeys.Descending(x => x.EndTime),
+                        new CreateIndexOptions { Name = "ix_endTime "}
+                        )
                 ],
                 ct);
 
