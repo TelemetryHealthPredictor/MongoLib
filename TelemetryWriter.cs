@@ -16,11 +16,11 @@ namespace MongoLib
             _context = context;
         }
 
-        public async Task WritePacketAsync(ParameterData[] measurements, CancellationToken ct = default)
+        public async Task<string?> WritePacketAsync(ParameterData[] measurements, CancellationToken ct = default)
         {
             if (measurements is null || measurements.Length == 0)
             {
-                return;
+                return null;
             }
 
             ulong timestampMs = measurements[0].TimestampMS;
@@ -65,7 +65,7 @@ namespace MongoLib
                 if (isBetweenExistingFlight)
                 {
                     // Ignore packet and do not write anything
-                    return;
+                    return null;
                 }
 
                 // 3. Create a new flight setting both StartTime and EndTime to the timestamp
@@ -98,6 +98,55 @@ namespace MongoLib
             };
 
             await _context.TelemetryPackets.InsertOneAsync(packet, cancellationToken: ct);
+
+            return flightId;
+        }
+
+        public async Task WritePacketsAsync(string flightID, IEnumerable<ParameterData[]> packets, CancellationToken ct = default)
+        {
+            List<TelemetryPacketDocument> documents = [];
+            DateTime latestTimestamp = DateTime.MinValue;
+
+            foreach (ParameterData[] packet in packets)
+            {
+                ulong timestampMs = packet[0].TimestampMS;
+                DateTime timestamp = DateTimeOffset.FromUnixTimeMilliseconds((long)timestampMs).UtcDateTime;
+
+                if (timestamp > latestTimestamp)
+                {
+                    latestTimestamp = timestamp;
+                }
+
+                string[] fields = new string[packet.Length];
+                double[] values = new double[packet.Length];
+
+                for (int i = 0; i < packet.Length; i++)
+                {
+                    fields[i] = packet[i].Name;
+                    values[i] = packet[i].Value;
+                }
+
+                documents.Add(new TelemetryPacketDocument
+                {
+                    FlightId = flightID,
+                    Timestamp = timestamp,
+                    Fields = fields,
+                    Values = values
+                });
+            }
+
+            if (documents.Count == 0)
+            {
+                return;
+            }
+
+            await _context.TelemetryPackets.InsertManyAsync(documents, cancellationToken: ct);
+
+            // Move the flight's EndTime forward to the timestamp of the newest packet written
+            await _context.Flights.UpdateOneAsync(
+                Builders<FlightDocument>.Filter.Eq(x => x.Id, flightID),
+                Builders<FlightDocument>.Update.Max(x => x.EndTime, latestTimestamp),
+                cancellationToken: ct);
         }
     }
 }
