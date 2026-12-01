@@ -74,10 +74,14 @@ namespace MongoLib.Init
                 ],
                 ct);
 
-            // flights: find the open flight on startup, and query by time range.
+            // flights: one document per flight ID (a repeated ID is skipped), and query by time range.
             IndexKeysDefinitionBuilder<FlightDocument> flightKeys = Builders<FlightDocument>.IndexKeys;
             await _context.Flights.Indexes.CreateManyAsync(
                 [
+                    new CreateIndexModel<FlightDocument>(
+                        flightKeys.Ascending(x => x.FlightId),
+                        new CreateIndexOptions { Unique = true, Name = "ux_flightId" }
+                        ),
                     new CreateIndexModel<FlightDocument>(
                         flightKeys.Descending(x => x.StartTime),
                         new CreateIndexOptions { Name = "ix_startTime" }
