@@ -6,7 +6,8 @@ namespace MongoLib.Init
     /// <summary>
     /// Makes sure the collections, indexes and catalog seed data exist.
     /// Every step is idempotent, so it is safe to call on every startup.
-    /// Intended to be called only by the ingest app.
+    /// <see cref="EnsureCreatedAsync"/> is for the ingest app (telemetry);
+    /// <see cref="EnsureHealthCreatedAsync"/> is for THP (health updates and alerts).
     /// </summary>
     public class MongoDbInitializer
     {
@@ -23,22 +24,50 @@ namespace MongoLib.Init
             IEnumerable<FieldCatalogDocument>? catalogSeed = null,
             CancellationToken ct = default)
         {
-            await EnsureCollectionsAsync(ct);
+            await EnsureCollectionsAsync(
+                [
+                    _context.Flights.CollectionNamespace.CollectionName,
+                    _context.FieldCatalog.CollectionNamespace.CollectionName,
+                    _context.TelemetryPackets.CollectionNamespace.CollectionName,
+                ],
+                ct);
             await EnsureIndexesAsync(ct);
 
             if (catalogSeed is not null)
                 await SeedFieldCatalogAsync(catalogSeed, ct);
         }
 
-        private async Task EnsureCollectionsAsync(CancellationToken ct)
+        /// <summary>Makes sure the health_updates and health_alerts collections and their indexes exist.</summary>
+        public async Task EnsureHealthCreatedAsync(CancellationToken ct = default)
         {
-            string[] required = new string[]
-            {
-                _context.Flights.CollectionNamespace.CollectionName,
-                _context.FieldCatalog.CollectionNamespace.CollectionName,
-                _context.TelemetryPackets.CollectionNamespace.CollectionName,
-            };
+            await EnsureCollectionsAsync(
+                [
+                    _context.HealthUpdates.CollectionNamespace.CollectionName,
+                    _context.HealthAlerts.CollectionNamespace.CollectionName,
+                ],
+                ct);
 
+            // health_updates: find a flight's batches that overlap a time range.
+            await _context.HealthUpdates.Indexes.CreateOneAsync(
+                new CreateIndexModel<HealthUpdateBatchDocument>(
+                    Builders<HealthUpdateBatchDocument>.IndexKeys
+                        .Ascending(x => x.FlightId)
+                        .Ascending(x => x.StartTime),
+                    new CreateIndexOptions { Name = "ix_flight_startTime" }),
+                cancellationToken: ct);
+
+            // health_alerts: a flight's alerts in time order.
+            await _context.HealthAlerts.Indexes.CreateOneAsync(
+                new CreateIndexModel<HealthAlertDocument>(
+                    Builders<HealthAlertDocument>.IndexKeys
+                        .Ascending(x => x.FlightId)
+                        .Ascending(x => x.Timestamp),
+                    new CreateIndexOptions { Name = "ix_flight_timestamp" }),
+                cancellationToken: ct);
+        }
+
+        private async Task EnsureCollectionsAsync(string[] required, CancellationToken ct)
+        {
             using IAsyncCursor<string> cursor = await _context.Database.ListCollectionNamesAsync(cancellationToken: ct);
             HashSet<string> existing = (await cursor.ToListAsync(ct)).ToHashSet();
 
@@ -74,10 +103,14 @@ namespace MongoLib.Init
                 ],
                 ct);
 
-            // flights: find the open flight on startup, and query by time range.
+            // flights: one document per flight ID (a repeated ID is skipped), and query by time range.
             IndexKeysDefinitionBuilder<FlightDocument> flightKeys = Builders<FlightDocument>.IndexKeys;
             await _context.Flights.Indexes.CreateManyAsync(
                 [
+                    new CreateIndexModel<FlightDocument>(
+                        flightKeys.Ascending(x => x.FlightId),
+                        new CreateIndexOptions { Unique = true, Name = "ux_flightId" }
+                        ),
                     new CreateIndexModel<FlightDocument>(
                         flightKeys.Descending(x => x.StartTime),
                         new CreateIndexOptions { Name = "ix_startTime" }

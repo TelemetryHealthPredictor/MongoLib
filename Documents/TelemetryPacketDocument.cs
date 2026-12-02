@@ -11,9 +11,9 @@ namespace MongoLib.Documents
         [BsonRepresentation(BsonType.ObjectId)]
         public string Id { get; set; } = ObjectId.GenerateNewId().ToString();
 
+        /// <summary>The flight's own ID (<see cref="FlightDocument.FlightId"/>), not its Mongo Id.</summary>
         [BsonElement("flightId")]
-        [BsonRepresentation(BsonType.ObjectId)]
-        public string FlightId { get; set; } = string.Empty;
+        public long FlightId { get; set; }
 
         /// <summary>
         /// Names of the fields whose <see cref="Values"/> are in the packet, in the same order.

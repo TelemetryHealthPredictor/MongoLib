@@ -12,10 +12,10 @@ namespace MongoLib
             _context = context;
         }
 
-        public async Task<FlightDocument?> GetFlightAsync(string flightId, CancellationToken ct = default)
+        public async Task<FlightDocument?> GetFlightAsync(long flightId, CancellationToken ct = default)
         {
             return await _context.Flights
-                .Find(x => x.Id == flightId)
+                .Find(x => x.FlightId == flightId)
                 .FirstOrDefaultAsync(ct);
         }
 
@@ -47,7 +47,7 @@ namespace MongoLib
 
         public async Task<IReadOnlyList<TelemetrySample>> GetSamplesAsync
         (
-            string flightId,
+            long flightId,
             string field,
             DateTime from,
             DateTime to,
@@ -67,7 +67,7 @@ namespace MongoLib
                 filter.Eq(x => x.FlightId, flightId),
                 filter.AnyEq(x => x.Fields, field),
                 filter.Gte(x => x.Timestamp, from),
-                filter.Lte(x => x.Timestamp, to)
+                filter.Lt(x => x.Timestamp, to)
             );
 
             List<TelemetryPacketDocument> packets = await _context.TelemetryPackets
@@ -92,7 +92,7 @@ namespace MongoLib
 
         public async Task<IReadOnlyList<TelemetryPacketDocument>> GetPacketsAsync
         (
-            string flightId,
+            long flightId,
             DateTime from,
             DateTime to,
             CancellationToken ct = default
@@ -110,7 +110,7 @@ namespace MongoLib
             FilterDefinition<TelemetryPacketDocument> combined = filter.And(
                 filter.Eq(x => x.FlightId, flightId),
                 filter.Gte(x => x.Timestamp, from),
-                filter.Lte(x => x.Timestamp, to)
+                filter.Lt(x => x.Timestamp, to)
             );
 
             return await _context.TelemetryPackets

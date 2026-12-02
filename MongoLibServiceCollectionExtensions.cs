@@ -36,6 +36,9 @@ namespace MongoLib
             services.AddSingleton<ITelemetryReader>(sp =>
                 new TelemetryReader(sp.GetRequiredService<MongoContext>()));
 
+            services.AddSingleton<IHealthWriter>(sp =>
+                new HealthWriter(sp.GetRequiredService<MongoContext>()));
+
             return services;
         }
     }
