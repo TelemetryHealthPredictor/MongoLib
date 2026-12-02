@@ -1,6 +1,7 @@
 ﻿using MongoDB.Driver;
 using MongoLib.Documents;
 using ParameterDataLib;
+using ParameterDataLib.Enums;
 
 namespace MongoLib
 {
@@ -13,7 +14,7 @@ namespace MongoLib
             _context = context;
         }
 
-        public async Task<bool> TryCreateFlightAsync(long flightId, FlightSource source, bool isNormal, DateTime startTime, CancellationToken ct = default)
+        public async Task<bool> TryCreateFlightAsync(long flightId, FlightSource source, FlightValidity validity, DateTime startTime, CancellationToken ct = default)
         {
             DateTime startUtc = DateTime.SpecifyKind(startTime, DateTimeKind.Utc);
 
@@ -22,7 +23,7 @@ namespace MongoLib
                 FlightId = flightId,
                 StartTime = startUtc,
                 EndTime = startUtc,
-                IsNormal = isNormal,
+                Validity = validity,
                 Source = source,
                 UsedForBaseline = false
             };

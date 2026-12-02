@@ -1,5 +1,6 @@
 ﻿using MongoDB.Bson;
 using MongoDB.Bson.Serialization.Attributes;
+using ParameterDataLib.Enums;
 
 namespace MongoLib.Documents
 {
@@ -21,8 +22,9 @@ namespace MongoLib.Documents
         [BsonDateTimeOptions(Kind = DateTimeKind.Utc)]
         public DateTime EndTime { get; set; }
 
-        [BsonElement("isNormal")]
-        public bool IsNormal { get; set; }
+        [BsonElement("validity")]
+        [BsonRepresentation(BsonType.String)]
+        public FlightValidity Validity { get; set; }
 
         [BsonElement("source")]
         [BsonRepresentation(BsonType.String)]
