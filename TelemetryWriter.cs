@@ -1,5 +1,6 @@
 ﻿using MongoDB.Driver;
 using MongoLib.Documents;
+using MongoLib.Documents.Enums;
 using ParameterDataLib;
 using ParameterDataLib.Enums;
 
@@ -35,7 +36,6 @@ namespace MongoLib
             }
             catch (MongoWriteException ex) when (ex.WriteError?.Category == ServerErrorCategory.DuplicateKey)
             {
-                // The unique index on flightId: this flight is already stored
                 return false;
             }
         }
@@ -85,11 +85,27 @@ namespace MongoLib
 
             await _context.TelemetryPackets.InsertManyAsync(documents, cancellationToken: ct);
 
-            // Move the flight's EndTime forward to the timestamp of the newest packet written
             await _context.Flights.UpdateOneAsync(
                 Builders<FlightDocument>.Filter.Eq(x => x.FlightId, flightId),
                 Builders<FlightDocument>.Update.Max(x => x.EndTime, latestTimestamp),
                 cancellationToken: ct);
+        }
+
+        public async Task<long> SetUsedForBaselineAsync(IEnumerable<long> flightIds, CancellationToken ct = default)
+        {
+            long[] ids = [.. flightIds.Distinct()];
+
+            if (ids.Length == 0)
+            {
+                return 0;
+            }
+
+            UpdateResult result = await _context.Flights.UpdateManyAsync(
+                Builders<FlightDocument>.Filter.In(x => x.FlightId, ids),
+                Builders<FlightDocument>.Update.Set(x => x.UsedForBaseline, true),
+                cancellationToken: ct);
+
+            return result.MatchedCount;
         }
     }
 }

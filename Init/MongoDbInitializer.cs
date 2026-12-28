@@ -3,12 +3,6 @@ using MongoLib.Documents;
 
 namespace MongoLib.Init
 {
-    /// <summary>
-    /// Makes sure the collections, indexes and catalog seed data exist.
-    /// Every step is idempotent, so it is safe to call on every startup.
-    /// <see cref="EnsureCreatedAsync"/> is for the ingest app (telemetry);
-    /// <see cref="EnsureHealthCreatedAsync"/> is for THP (health updates and alerts).
-    /// </summary>
     public class MongoDbInitializer
     {
         private const int NamespaceExistsCode = 48;
@@ -37,7 +31,6 @@ namespace MongoLib.Init
                 await SeedFieldCatalogAsync(catalogSeed, ct);
         }
 
-        /// <summary>Makes sure the health_updates and health_alerts collections and their indexes exist.</summary>
         public async Task EnsureHealthCreatedAsync(CancellationToken ct = default)
         {
             await EnsureCollectionsAsync(
@@ -47,7 +40,6 @@ namespace MongoLib.Init
                 ],
                 ct);
 
-            // health_updates: find a flight's batches that overlap a time range.
             await _context.HealthUpdates.Indexes.CreateOneAsync(
                 new CreateIndexModel<HealthUpdateBatchDocument>(
                     Builders<HealthUpdateBatchDocument>.IndexKeys
@@ -56,7 +48,6 @@ namespace MongoLib.Init
                     new CreateIndexOptions { Name = "ix_flight_startTime" }),
                 cancellationToken: ct);
 
-            // health_alerts: a flight's alerts in time order.
             await _context.HealthAlerts.Indexes.CreateOneAsync(
                 new CreateIndexModel<HealthAlertDocument>(
                     Builders<HealthAlertDocument>.IndexKeys
@@ -79,7 +70,6 @@ namespace MongoLib.Init
                 }
                 catch (MongoCommandException ex) when (ex.Code == NamespaceExistsCode)
                 {
-                    // Created by another process between the check and the create; fine.
                 }
             }
         }
@@ -103,7 +93,6 @@ namespace MongoLib.Init
                 ],
                 ct);
 
-            // flights: one document per flight ID (a repeated ID is skipped), and query by time range.
             IndexKeysDefinitionBuilder<FlightDocument> flightKeys = Builders<FlightDocument>.IndexKeys;
             await _context.Flights.Indexes.CreateManyAsync(
                 [
@@ -122,7 +111,6 @@ namespace MongoLib.Init
                 ],
                 ct);
 
-            // field_catalog: one document per field.
             IndexKeysDefinitionBuilder<FieldCatalogDocument> catalogKeys = Builders<FieldCatalogDocument>.IndexKeys;
             await _context.FieldCatalog.Indexes.CreateManyAsync(
                 [
@@ -138,8 +126,6 @@ namespace MongoLib.Init
             FilterDefinitionBuilder<FieldCatalogDocument> filter = Builders<FieldCatalogDocument>.Filter;
             UpdateDefinitionBuilder<FieldCatalogDocument> update = Builders<FieldCatalogDocument>.Update;
 
-            // Upsert with $set instead of replacing the document: a replacement would
-            // carry the default (empty) _id and collide with the existing document's _id.
             List<UpdateOneModel<FieldCatalogDocument>> models = seed
                 .Select(d => new UpdateOneModel<FieldCatalogDocument>(
                     filter.Eq(x => x.Field, d.Field),

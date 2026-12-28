@@ -1,4 +1,5 @@
 ﻿using MongoLib.Documents;
+using ParameterDataLib.Enums;
 
 namespace MongoLib
 {
@@ -6,7 +7,6 @@ namespace MongoLib
     {
         Task<FlightDocument?> GetFlightAsync(long flightId, CancellationToken ct = default);
 
-        /// <summary>Flights whose start time is within the given range, newest first. Null bounds are open-ended.</summary>
         Task<IReadOnlyList<FlightDocument>> GetFlightsAsync
         (
             DateTime? from = null,
@@ -14,9 +14,15 @@ namespace MongoLib
             CancellationToken ct = default
         );
 
+        Task<IReadOnlyList<FlightDocument>> GetFlightsAsync
+        (
+            FlightValidity validity,
+            bool? usedForBaseline,
+            CancellationToken ct = default
+        );
+
         Task<IReadOnlyList<FieldCatalogDocument>> GetFieldCatalogAsync(CancellationToken ct = default);
 
-        /// <summary>Samples of one field in a flight within [from, to), ordered by timestamp.</summary>
         Task<IReadOnlyList<TelemetrySample>> GetSamplesAsync
         (
             long flightId,
@@ -26,7 +32,8 @@ namespace MongoLib
             CancellationToken ct = default
         );
 
-        /// <summary>Packets of a flight within [from, to), ordered by timestamp.</summary>
+        Task<DateTime?> GetLatestPacketTimestampAsync(long flightId, CancellationToken ct = default);
+
         Task<IReadOnlyList<TelemetryPacketDocument>> GetPacketsAsync
         (
             long flightId,

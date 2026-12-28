@@ -1,5 +1,6 @@
 ﻿using MongoDB.Bson;
 using MongoDB.Bson.Serialization.Attributes;
+using MongoLib.Documents.Enums;
 using ParameterDataLib.Enums;
 
 namespace MongoLib.Documents

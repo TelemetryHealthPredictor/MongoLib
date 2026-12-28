@@ -1,5 +1,6 @@
 ﻿using MongoDB.Driver;
 using MongoLib.Documents;
+using ParameterDataLib.Enums;
 
 namespace MongoLib
 {
@@ -35,6 +36,23 @@ namespace MongoLib
             return await _context.Flights
                 .Find(combined)
                 .SortByDescending(x => x.StartTime)
+                .ToListAsync(ct);
+        }
+
+        public async Task<IReadOnlyList<FlightDocument>> GetFlightsAsync(
+            FlightValidity validity,
+            bool? usedForBaseline,
+            CancellationToken ct = default)
+        {
+            FilterDefinitionBuilder<FlightDocument> filter = Builders<FlightDocument>.Filter;
+            FilterDefinition<FlightDocument> combined = filter.Eq(x => x.Validity, validity);
+
+            if (usedForBaseline is bool used)
+                combined &= filter.Eq(x => x.UsedForBaseline, used);
+
+            return await _context.Flights
+                .Find(combined)
+                .SortBy(x => x.StartTime)
                 .ToListAsync(ct);
         }
 
@@ -117,6 +135,17 @@ namespace MongoLib
                 .Find(combined)
                 .SortBy(x => x.Timestamp)
                 .ToListAsync(ct);
+        }
+
+        public async Task<DateTime?> GetLatestPacketTimestampAsync(long flightId, CancellationToken ct = default)
+        {
+            TelemetryPacketDocument? newest = await _context.TelemetryPackets
+                .Find(x => x.FlightId == flightId)
+                .SortByDescending(x => x.Timestamp)
+                .Limit(1)
+                .FirstOrDefaultAsync(ct);
+
+            return newest?.Timestamp;
         }
 
         private static DateTime ToUtc(DateTime dateTime)
