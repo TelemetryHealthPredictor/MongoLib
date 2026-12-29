@@ -1,5 +1,6 @@
 ﻿using MongoDB.Driver;
 using MongoLib.Documents;
+using ParameterDataLib.Enums;
 
 namespace MongoLib
 {
@@ -12,10 +13,10 @@ namespace MongoLib
             _context = context;
         }
 
-        public async Task<FlightDocument?> GetFlightAsync(string flightId, CancellationToken ct = default)
+        public async Task<FlightDocument?> GetFlightAsync(long flightId, CancellationToken ct = default)
         {
             return await _context.Flights
-                .Find(x => x.Id == flightId)
+                .Find(x => x.FlightId == flightId)
                 .FirstOrDefaultAsync(ct);
         }
 
@@ -38,6 +39,23 @@ namespace MongoLib
                 .ToListAsync(ct);
         }
 
+        public async Task<IReadOnlyList<FlightDocument>> GetFlightsAsync(
+            FlightValidity validity,
+            bool? usedForBaseline,
+            CancellationToken ct = default)
+        {
+            FilterDefinitionBuilder<FlightDocument> filter = Builders<FlightDocument>.Filter;
+            FilterDefinition<FlightDocument> combined = filter.Eq(x => x.Validity, validity);
+
+            if (usedForBaseline is bool used)
+                combined &= filter.Eq(x => x.UsedForBaseline, used);
+
+            return await _context.Flights
+                .Find(combined)
+                .SortBy(x => x.StartTime)
+                .ToListAsync(ct);
+        }
+
         public async Task<IReadOnlyList<FieldCatalogDocument>> GetFieldCatalogAsync(CancellationToken ct = default)
         {
             return await _context.FieldCatalog
@@ -47,7 +65,7 @@ namespace MongoLib
 
         public async Task<IReadOnlyList<TelemetrySample>> GetSamplesAsync
         (
-            string flightId,
+            long flightId,
             string field,
             DateTime from,
             DateTime to,
@@ -67,7 +85,7 @@ namespace MongoLib
                 filter.Eq(x => x.FlightId, flightId),
                 filter.AnyEq(x => x.Fields, field),
                 filter.Gte(x => x.Timestamp, from),
-                filter.Lte(x => x.Timestamp, to)
+                filter.Lt(x => x.Timestamp, to)
             );
 
             List<TelemetryPacketDocument> packets = await _context.TelemetryPackets
@@ -92,7 +110,7 @@ namespace MongoLib
 
         public async Task<IReadOnlyList<TelemetryPacketDocument>> GetPacketsAsync
         (
-            string flightId,
+            long flightId,
             DateTime from,
             DateTime to,
             CancellationToken ct = default
@@ -110,13 +128,24 @@ namespace MongoLib
             FilterDefinition<TelemetryPacketDocument> combined = filter.And(
                 filter.Eq(x => x.FlightId, flightId),
                 filter.Gte(x => x.Timestamp, from),
-                filter.Lte(x => x.Timestamp, to)
+                filter.Lt(x => x.Timestamp, to)
             );
 
             return await _context.TelemetryPackets
                 .Find(combined)
                 .SortBy(x => x.Timestamp)
                 .ToListAsync(ct);
+        }
+
+        public async Task<DateTime?> GetLatestPacketTimestampAsync(long flightId, CancellationToken ct = default)
+        {
+            TelemetryPacketDocument? newest = await _context.TelemetryPackets
+                .Find(x => x.FlightId == flightId)
+                .SortByDescending(x => x.Timestamp)
+                .Limit(1)
+                .FirstOrDefaultAsync(ct);
+
+            return newest?.Timestamp;
         }
 
         private static DateTime ToUtc(DateTime dateTime)

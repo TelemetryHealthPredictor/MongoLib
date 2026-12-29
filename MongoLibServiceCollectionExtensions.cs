@@ -25,8 +25,6 @@ namespace MongoLib
 
             services.AddSingleton<MongoContext>();
 
-            // The initializer's constructor is internal, and the default DI container only
-            // uses public constructors, so it is registered with a factory.
             services.AddSingleton<MongoDbInitializer>(provider =>
                 new MongoDbInitializer(provider.GetRequiredService<MongoContext>()));
 
@@ -35,6 +33,9 @@ namespace MongoLib
 
             services.AddSingleton<ITelemetryReader>(sp =>
                 new TelemetryReader(sp.GetRequiredService<MongoContext>()));
+
+            services.AddSingleton<IHealthWriter>(sp =>
+                new HealthWriter(sp.GetRequiredService<MongoContext>()));
 
             return services;
         }
